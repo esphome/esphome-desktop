@@ -11,10 +11,10 @@ on:
 # when yet another push arrives is replaced by it; the newer run drafts the
 # same release from all merged PRs, so nothing is lost.
 # A manual dispatch from any other branch gets a group of its own, so it can't
-# replace a waiting run for the default branch, and its job is skipped below.
+# replace a waiting run for main, and its job is skipped below.
 concurrency:
   group: >-
-    ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    ${{ github.ref == 'refs/heads/main'
     && 'release-drafter' || format('release-drafter-{0}', github.run_id) }}
   cancel-in-progress: false
 
@@ -22,10 +22,11 @@ permissions: {}
 
 jobs:
   release-drafter:
-    # Only the default branch drafts releases. A dispatch from another branch
-    # would otherwise cancel the default branch's release builds and wipe the
+    # A manual dispatch can pick any branch, and a successful run here starts
+    # the signed release build, so only main may draft. A dispatch from another
+    # branch would otherwise also cancel main's release builds and wipe the
     # draft, while its own build is never uploaded.
-    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: release-drafter
     permissions:
@@ -116,8 +117,9 @@ jobs:
       # Release Drafter has just reset the body to the template, putting the
       # "do not publish" warning back. The assets attached to the draft are
       # from the previous build and no longer match the new changes, so drop
-      # them all; the build workflow's release job uploads a fresh set and
-      # then removes the warning again.
+      # them all; the Build workflow's upload-release-assets job (in
+      # bundle-sign-upload.yml) uploads a fresh set and then removes the
+      # warning again.
       - name: Delete stale assets from draft release
         env:
           GH_TOKEN: ${{ steps.generate-token.outputs.token }}
