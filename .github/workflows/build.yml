@@ -566,3 +566,9 @@ jobs:
     uses: $/.github/workflows/bundle-sign-upload.yml
     with:
       tauri-cli-version: ${{ needs.resolve-tauri-cli.outputs.version }}
+    # A called workflow only sees the secrets its caller passes, and that
+    # includes the secrets of an environment its jobs run in. Without this
+    # the `release` jobs get empty values. Inside those jobs the
+    # environment's secrets take precedence over repo and org secrets of the
+    # same name.
+    secrets: inherit
