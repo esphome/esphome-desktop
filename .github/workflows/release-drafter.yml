@@ -33,6 +33,17 @@ jobs:
       # Cancel in-flight release builds before wiping the draft's assets.
       actions: write
     steps:
+      # A re-run of an older Release Drafter run keeps its original commit.
+      # Left to continue, it would cancel the current release build and wipe
+      # the draft, and its own build would then be rejected as stale, leaving
+      # no assets. Stop before touching anything.
+      - name: Check this run is for the head of main
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.sha }}
+          fail-if-stale: "true"
+          github-token: ${{ github.token }}
+
       - name: Generate a token
         id: generate-token
         uses: actions/create-github-app-token@v3.3.0

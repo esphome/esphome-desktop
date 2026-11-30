@@ -595,21 +595,11 @@ jobs:
       # reaching a stale commit here means a retry after main moved on, so
       # fail rather than upload old binaries over the newer build's cleanup.
       - name: Re-check build is still current
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          BRANCH: main
-          BUILD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-          if ! head_sha=$(gh api "repos/${REPO}/git/ref/heads/${BRANCH}" --jq '.object.sha'); then
-            echo "::error::Failed to read the head of ${BRANCH}."
-            exit 1
-          fi
-          if [ "$head_sha" != "$BUILD_SHA" ]; then
-            echo "::error::Built ${BUILD_SHA} but ${BRANCH} is now at ${head_sha}; refusing to upload."
-            exit 1
-          fi
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.event.workflow_run.head_sha }}
+          fail-if-stale: "true"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Stale assets are deleted by the Release Drafter workflow when it resets
       # the draft body, before this build starts; --clobber covers a re-run.
