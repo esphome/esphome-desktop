@@ -32,6 +32,8 @@ jobs:
     permissions:
       # Cancel in-flight release builds before wiping the draft's assets.
       actions: write
+      # Read the head of main for the stale-run check.
+      contents: read
     steps:
       # A re-run of an older Release Drafter run keeps its original commit.
       # Left to continue, it would cancel the current release build and wipe
