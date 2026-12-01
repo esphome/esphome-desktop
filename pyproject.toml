@@ -27,7 +27,7 @@ dev = [
 # job with `uv run --only-group release`. Locked with hashes in uv.lock, so
 # that job (which holds a contents: write token) runs no unpinned PyPI code.
 release = [
-    "check-jsonschema==0.39.0",
+    "check-jsonschema==0.40.0",
     "cryptography==50.0.2",
 ]
 
