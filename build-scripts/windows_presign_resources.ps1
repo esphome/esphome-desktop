@@ -15,7 +15,15 @@
 # certificate in one batch through windows_sign.ps1, and the bundler then
 # skips every file signed here.
 #
-# Usage: pwsh -NoProfile -NonInteractive -File windows_presign_resources.ps1
+# With -CheckOnly (the job's SKIP_WINDOWS_CODE_SIGNING mode) nothing is
+# signed: it still fails on a broken signature, and only reports how many
+# files were left unsigned.
+#
+# Usage: pwsh -NoProfile -NonInteractive -File windows_presign_resources.ps1 [-CheckOnly]
+
+param(
+  [switch]$CheckOnly
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -46,6 +54,11 @@ foreach ($tree in $trees) {
 
 if ($unsigned.Count -eq 0) {
   Write-Host 'No unsigned PE files in the resource trees'
+  exit 0
+}
+
+if ($CheckOnly) {
+  Write-Host "Leaving $($unsigned.Count) unsigned PE file(s) unsigned (-CheckOnly)"
   exit 0
 }
 
