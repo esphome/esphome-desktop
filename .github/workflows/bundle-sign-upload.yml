@@ -161,6 +161,12 @@ jobs:
   # patching in its bundle type), the NSIS plugins (which it fetches and
   # hash-checks), the uninstaller and the installer, and makes the updater
   # .sig from the signed installer.
+  #
+  # Setting the repository or `release` environment variable
+  # SKIP_WINDOWS_CODE_SIGNING to `true` skips the Authenticode signing and
+  # ships an unsigned installer (the updater .sig is still made). It is an
+  # escape hatch for when Azure signing is broken; signing stays on unless
+  # the variable says otherwise.
   bundle-sign-windows:
     name: Bundle and sign windows-x64
     runs-on: windows-latest
@@ -170,6 +176,8 @@ jobs:
       # azure/login exchanges the job's OIDC token for an Azure credential.
       id-token: write
     timeout-minutes: 60
+    env:
+      AUTHENTICODE: ${{ vars.SKIP_WINDOWS_CODE_SIGNING != 'true' }}
     steps:
       - name: Check signing credentials
         shell: bash
@@ -181,9 +189,14 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
           set -euo pipefail
+          required=(TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+          if [ "$AUTHENTICODE" = "true" ]; then
+            required+=(AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID)
+          else
+            echo "::warning::SKIP_WINDOWS_CODE_SIGNING is true; the Windows installer will not be Authenticode-signed."
+          fi
           missing=0
-          for name in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
-              AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for name in "${required[@]}"; do
             if [ -z "${!name:-}" ]; then
               echo "::error::$name is not set"
               missing=1
@@ -212,10 +225,12 @@ jobs:
 
       # Same module version azure/artifact-signing-action@v2.0.0 installs.
       - name: Install ArtifactSigning module
+        if: env.AUTHENTICODE == 'true'
         shell: pwsh
         run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Repository PSGallery -Force
 
       - name: Log in to Azure
+        if: env.AUTHENTICODE == 'true'
         uses: azure/login@v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -223,6 +238,7 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Sign bundled resources
+        if: env.AUTHENTICODE == 'true'
         shell: pwsh
         run: ./build-scripts/windows_presign_resources.ps1
 
@@ -236,11 +252,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          cargo tauri bundle --verbose --bundles nsis \
-            --config src-tauri/tauri.release.conf.json \
-            --config src-tauri/tauri.windows-sign.conf.json
+          set -euo pipefail
+          configs=(--config src-tauri/tauri.release.conf.json)
+          if [ "$AUTHENTICODE" = "true" ]; then
+            configs+=(--config src-tauri/tauri.windows-sign.conf.json)
+          fi
+          cargo tauri bundle --verbose --bundles nsis "${configs[@]}"
 
       - name: Verify installer signature
+        if: env.AUTHENTICODE == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
