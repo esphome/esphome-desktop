@@ -17,4 +17,4 @@ jobs:
     # Keep this pinned by commit SHA: gh-actions-lock does not lock cross-repo
     # reusable workflows yet, so a version tag here would not be verified.
     # https://github.com/github/gh-actions-lock/issues/179
-    uses: esphome/workflows/.github/workflows/lock.yml@cc3e76de337dc59bc1cba8da58d963cd23b873f1  # 2026.9.0
+    uses: esphome/workflows/.github/workflows/lock.yml@6e7c96fd2dbf04dda9061c35bfdd9754adc57bbb  # 2026.11.2
