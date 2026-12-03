@@ -161,6 +161,17 @@ jobs:
   # patching in its bundle type), the NSIS plugins (which it fetches and
   # hash-checks), the uninstaller and the installer, and makes the updater
   # .sig from the signed installer.
+  #
+  # Setting the repository or `release` environment variable
+  # SKIP_WINDOWS_CODE_SIGNING to `true` skips the Authenticode signing and
+  # ships an unsigned installer (the updater .sig is still made). It is an
+  # escape hatch for when Azure signing is broken; signing stays on unless
+  # the variable is exactly `true`.
+  #
+  # The first step turns that into SKIP_AUTHENTICODE in the job's env with a
+  # case-sensitive shell comparison (`==` in an expression ignores case, so
+  # `TRUE` would also match), and the later steps test
+  # `env.SKIP_AUTHENTICODE != 'true'`, so anything unexpected signs.
   bundle-sign-windows:
     name: Bundle and sign windows-x64
     runs-on: windows-latest
@@ -174,6 +185,7 @@ jobs:
       - name: Check signing credentials
         shell: bash
         env:
+          SKIP_WINDOWS_CODE_SIGNING: ${{ vars.SKIP_WINDOWS_CODE_SIGNING }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -181,9 +193,15 @@ jobs:
           AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
         run: |
           set -euo pipefail
+          required=(TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD)
+          if [ "${SKIP_WINDOWS_CODE_SIGNING:-}" = "true" ]; then
+            echo "SKIP_AUTHENTICODE=true" >> "$GITHUB_ENV"
+            echo "::warning::SKIP_WINDOWS_CODE_SIGNING is true; the Windows installer will not be Authenticode-signed."
+          else
+            required+=(AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID)
+          fi
           missing=0
-          for name in TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
-              AZURE_CLIENT_ID AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID; do
+          for name in "${required[@]}"; do
             if [ -z "${!name:-}" ]; then
               echo "::error::$name is not set"
               missing=1
@@ -212,19 +230,29 @@ jobs:
 
       # Same module version azure/artifact-signing-action@v2.0.0 installs.
       - name: Install ArtifactSigning module
+        if: env.SKIP_AUTHENTICODE != 'true'
         shell: pwsh
         run: Install-Module -Name ArtifactSigning -RequiredVersion 0.1.8 -Repository PSGallery -Force
 
       - name: Log in to Azure
+        if: env.SKIP_AUTHENTICODE != 'true'
         uses: azure/login@v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # Runs either way: in check-only mode it still fails on a resource with
+      # a broken signature, it just signs nothing.
       - name: Sign bundled resources
         shell: pwsh
-        run: ./build-scripts/windows_presign_resources.ps1
+        run: |
+          if ($env:SKIP_AUTHENTICODE -ceq 'true') {
+            ./build-scripts/windows_presign_resources.ps1 -CheckOnly
+          } else {
+            ./build-scripts/windows_presign_resources.ps1
+          }
+          exit $LASTEXITCODE
 
       # RUSTUP_TOOLCHAIN skips installing the pinned lint toolchain from
       # src-tauri/rust-toolchain.toml: nothing is compiled here, and the
@@ -236,11 +264,15 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          cargo tauri bundle --verbose --bundles nsis \
-            --config src-tauri/tauri.release.conf.json \
-            --config src-tauri/tauri.windows-sign.conf.json
+          set -euo pipefail
+          configs=(--config src-tauri/tauri.release.conf.json)
+          if [ "${SKIP_AUTHENTICODE:-}" != "true" ]; then
+            configs+=(--config src-tauri/tauri.windows-sign.conf.json)
+          fi
+          cargo tauri bundle --verbose --bundles nsis "${configs[@]}"
 
       - name: Verify installer signature
+        if: env.SKIP_AUTHENTICODE != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
