@@ -40,7 +40,7 @@ foreach ($file in $Path) {
 }
 
 $params = @{
-  Endpoint               = 'https://weu.codesigning.azure.net/'
+  Endpoint               = 'https://swn.codesigning.azure.net/'
   CodeSigningAccountName = 'openhomefoundation'
   CertificateProfileName = 'ohf-public'
   Files                  = ($Path -join ',')
