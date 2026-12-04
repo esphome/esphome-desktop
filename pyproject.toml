@@ -20,7 +20,7 @@ dev = [
     "cryptography==50.0.2",
     "prek==0.5.11",
     "pytest==9.2.0",
-    "pyyaml==6.0.3",
+    "pyyaml==6.0.4",
     "ruff==0.17.5",
 ]
 # Release-pipeline tools, run by bundle-sign-upload.yml's upload-release-assets
