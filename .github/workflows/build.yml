@@ -1,9 +1,26 @@
 name: Build
 
 concurrency:
-  # For workflow_run events (release builds), use a fixed group so new runs cancel
-  # in-flight ones. For PR events, use the ref for per-branch concurrency.
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_run' && 'release' || github.ref }}
+  # Release builds (workflow_run from a successful Release Drafter run on this
+  # repository's main; any other workflow_run builds nothing) are grouped by
+  # the commit they build, so only another build of the same commit can
+  # cancel one: a re-run of an older build must not cancel the current head's
+  # build and then skip its own stale upload. Release Drafter cancels
+  # superseded release builds itself. A workflow_run that builds nothing gets
+  # a group of its own instead of cancelling a real release build on its way
+  # to being skipped. PR builds use per-ref groups.
+  # Release builds deliberately share no group with Release Drafter: any new
+  # arrival in a group replaces that group's pending run, so a Build arriving
+  # while Release Drafter waited would cancel it. Release Drafter instead
+  # cancels and waits for in-flight release builds itself, and the release
+  # jobs skip uploads from builds main has moved past.
+  group: >-
+    ${{ github.event_name != 'workflow_run' && format('{0}-{1}', github.workflow, github.ref)
+    || github.event.workflow_run.conclusion == 'success'
+       && github.event.workflow_run.head_branch == 'main'
+       && github.event.workflow_run.head_repository.full_name == github.repository
+       && format('{0}-release-{1}', github.workflow, github.event.workflow_run.head_sha)
+    || format('{0}-skipped-{1}', github.workflow, github.run_id) }}
   cancel-in-progress: true
 
 on:
@@ -93,6 +110,31 @@ jobs:
         id: resolve
         run: python3 .github/scripts/resolve_tauri_cli_version.py
 
+  # A release build can already be stale when it starts: one triggered just
+  # after Release Drafter scanned for builds to cancel, or a re-run. Check
+  # before the translations download and the build matrix, so it never holds
+  # runners next to its replacement. check-release-current checks again after
+  # the build, for a push that lands while it runs.
+  check-release-start:
+    name: Check release build is current (start)
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - name: Compare build commit with main
+        id: check
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.event.workflow_run.head_sha }}
+          github-token: ${{ github.token }}
+
   # Release builds embed every translated locale (src-tauri/build.rs picks up
   # whatever JSON files sit in src-tauri/translations/ at compile time). The
   # download runs in its own small job so the Lokalise API token is only ever
@@ -100,14 +142,11 @@ jobs:
   # full bundler. PR builds skip this and build English-only.
   download-translations:
     name: Download translations from Lokalise
-    # Release builds come only from Release Drafter runs on main; the build
-    # job needs this one to succeed, so a run from anywhere else builds
-    # nothing.
-    if: >-
-      github.event_name == 'workflow_run' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.head_branch == 'main' &&
-      github.event.workflow_run.head_repository.full_name == github.repository
+    # Release builds come only from Release Drafter runs on main, for main's
+    # current head (check-release-start); the build job needs this one to
+    # succeed, so any other run builds nothing.
+    needs: check-release-start
+    if: needs.check-release-start.outputs.current == 'true'
     runs-on: ubuntu-22.04
     # The Lokalise credentials live in the `lokalise` environment.
     environment: lokalise
@@ -157,10 +196,13 @@ jobs:
     # the download-translations job delivered its artifact: a failed Lokalise download
     # must block the release rather than silently shipping English-only
     # binaries. PR builds run regardless (translations is skipped there,
-    # hence the `always()`).
+    # hence a status function, which stops GitHub prepending `success()`).
+    # `!cancelled()` rather than `always()`: GitHub re-evaluates `if` on a
+    # cancel, and `always()` would keep these legs running through it, so
+    # Release Drafter would wait out its force-cancel to stop a stale build.
     needs: [resolve-tauri-cli, download-translations, determine-jobs]
     if: >-
-      always() && needs.resolve-tauri-cli.result == 'success' && (
+      !cancelled() && needs.resolve-tauri-cli.result == 'success' && (
         (github.event_name == 'pull_request' && needs.download-translations.result == 'skipped' && needs.determine-jobs.outputs.build == 'true') ||
         (github.event.workflow_run.conclusion == 'success' && needs.download-translations.result == 'success')
       )
@@ -535,28 +577,56 @@ jobs:
           echo "$NEEDS_JSON" | jq
           echo "$NEEDS_JSON" | jq -e 'all(.result == "success" or .result == "skipped")'
 
+  # A release build triggered by an older Release Drafter run must not upload:
+  # its binaries are from a commit main has moved past (e.g. before the
+  # version-bump commit, so with old filenames), and the newer Release Drafter
+  # run has already wiped the draft for its own build. Release Drafter cancels
+  # in-flight release builds, but one triggered moments later can slip past it.
+  # This job skips such a build quietly, before anything is signed;
+  # bundle-sign-upload.yml's upload job re-checks before uploading, since a
+  # re-run of failed jobs does not re-run this one.
+  check-release-current:
+    name: Check release build is current
+    needs: build
+    if: "!cancelled() && github.event_name == 'workflow_run' && needs.build.result == 'success'"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.check.outputs.current }}
+    steps:
+      - name: Compare build commit with main
+        id: check
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.event.workflow_run.head_sha }}
+          github-token: ${{ github.token }}
+
   # Bundle, sign and upload release assets; see bundle-sign-upload.yml.
-  # `always()` + an explicit result check, NOT the bare event guard: without a
-  # status function GitHub prepends `success()`, which is false whenever any
-  # job in the transitive needs chain was skipped, and `determine-jobs`
-  # (pull_request only) is always skipped on workflow_run events. That
-  # combination silently skipped the release on every build after #357,
-  # stranding the draft release with stale assets.
+  # `!cancelled()` + an explicit result check, NOT the bare event guard:
+  # without a status function GitHub prepends `success()`, which is false
+  # whenever any job in the transitive needs chain was skipped, and
+  # `determine-jobs` (pull_request only) is always skipped on workflow_run
+  # events. That combination silently skipped the release on every build
+  # after #357, stranding the draft release with stale assets. Not
+  # `always()`, which would keep the release running through a cancel.
   #
   # Only sign what main produced: Release Drafter can also be dispatched by
   # hand from another branch, and this run's own ref (which the `release`
   # environment's branch rule checks) is main either way, so the branch and
-  # repository the triggering run built are checked here.
+  # repository the triggering run built are checked here. A build of a commit
+  # main has since moved past is skipped too (see check-release-current).
   bundle-sign-upload:
     name: Bundle, sign and upload
-    needs: [resolve-tauri-cli, build]
+    needs: [resolve-tauri-cli, build, check-release-current]
     if: >-
-      always() &&
+      !cancelled() &&
       github.event_name == 'workflow_run' &&
       github.event.workflow_run.head_branch == 'main' &&
       github.event.workflow_run.head_repository.full_name == github.repository &&
       (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch') &&
-      needs.build.result == 'success'
+      needs.build.result == 'success' &&
+      needs.check-release-current.outputs.current == 'true'
     # The union of what bundle-sign-upload.yml's jobs request; a called
     # workflow can only narrow the caller's grant.
     permissions:

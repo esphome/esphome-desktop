@@ -621,6 +621,18 @@ jobs:
           uv run --locked --only-group release \
             python .github/scripts/verify_updater_signatures.py artifacts
 
+      # build.yml's check-release-current already passed, but "Re-run failed
+      # jobs" re-runs this job alone and reuses that job's old output. Check
+      # again on every attempt, right before the first write to the draft;
+      # reaching a stale commit here means a retry after main moved on, so
+      # fail rather than upload old binaries over the newer build's cleanup.
+      - name: Re-check build is still current
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.event.workflow_run.head_sha }}
+          fail-if-stale: "true"
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       # Stale assets are deleted by the Release Drafter workflow when it resets
       # the draft body, before this build starts; --clobber covers a re-run.
       - name: Upload assets to draft release
