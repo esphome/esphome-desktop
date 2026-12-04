@@ -18,7 +18,7 @@ package = false
 [dependency-groups]
 dev = [
     "cryptography==50.0.2",
-    "prek==0.5.11",
+    "prek==0.5.12",
     "pytest==9.2.0",
     "pyyaml==6.0.4",
     "ruff==0.17.5",
