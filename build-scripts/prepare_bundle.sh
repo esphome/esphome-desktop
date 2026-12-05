@@ -59,9 +59,9 @@ PORTABLEGIT_SHA256="9dd04a608ceb5f6ab32a73709e0ecb159d211da71b697c45ff81f6dd0c6b
 # no upstream checksum file (only minisig), so CCACHE_SHA256 is computed from the
 # pinned asset. All three are rewritten by the nightly
 # `bump_bundle_versions.py --target ccache` job.
-CCACHE_VERSION="4.14.3"
-CCACHE_URL="https://github.com/ccache/ccache/releases/download/v4.14.3/ccache-4.14.3-windows-x86_64.zip"
-CCACHE_SHA256="c845c3d65be81954c75659145a522a793a27586bf940c5dcfe18af33fa1a67dd"
+CCACHE_VERSION="4.14.4"
+CCACHE_URL="https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip"
+CCACHE_SHA256="e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
