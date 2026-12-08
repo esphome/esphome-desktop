@@ -612,7 +612,7 @@ jobs:
         run: python3 .github/scripts/check_release_artifacts.py release artifacts
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
 
       # Tauri only warns when it signs with a key that doesn't match the
       # updater pubkey, and the installed app would then refuse the update.
