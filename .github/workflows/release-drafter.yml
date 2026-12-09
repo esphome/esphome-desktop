@@ -6,22 +6,118 @@ on:
       - main
   workflow_dispatch:
 
+# One run at a time, never cancelled mid-run: the version-bump commit at the
+# end of a run triggers the next one, which waits here. A run still waiting
+# when yet another push arrives is replaced by it; the newer run drafts the
+# same release from all merged PRs, so nothing is lost.
+# A manual dispatch from any other branch gets a group of its own, so it can't
+# replace a waiting run for main, and its job is skipped below.
+concurrency:
+  group: >-
+    ${{ github.ref == 'refs/heads/main'
+    && 'release-drafter' || format('release-drafter-{0}', github.run_id) }}
+  cancel-in-progress: false
+
 permissions: {}
 
 jobs:
   release-drafter:
     # A manual dispatch can pick any branch, and a successful run here starts
-    # the signed release build, so only main may draft.
+    # the signed release build, so only main may draft. A dispatch from another
+    # branch would otherwise also cancel main's release builds and wipe the
+    # draft, while its own build is never uploaded.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: release-drafter
+    permissions:
+      # Cancel in-flight release builds before wiping the draft's assets.
+      actions: write
+      # Read the head of main for the stale-run check.
+      contents: read
     steps:
+      # A re-run of an older Release Drafter run keeps its original commit.
+      # Left to continue, it would cancel the current release build and wipe
+      # the draft, and its own build would then be rejected as stale, leaving
+      # no assets. Stop before touching anything.
+      - name: Check this run is for the head of main
+        uses: $/.github/actions/check-release-current
+        with:
+          sha: ${{ github.sha }}
+          fail-if-stale: "true"
+          github-token: ${{ github.token }}
+
       - name: Generate a token
         id: generate-token
         uses: actions/create-github-app-token@v3.4.0
         with:
           client-id: ${{ vars.ESPHOME_GITHUB_APP_CLIENT_ID }}
           private-key: ${{ secrets.ESPHOME_GITHUB_APP_PRIVATE_KEY }}
+
+      # A release build from an older push could otherwise upload after the
+      # cleanup below, leaving its files (with old names, if the version
+      # changed) next to the new build's, or strip the warning that "Draft
+      # release" is about to restore. Cancel every in-flight release build and
+      # wait for each to finish stopping before touching the draft at all. A
+      # build triggered after this point is caught by build.yml's
+      # current-commit checks instead.
+      - name: Stop in-flight release builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # Walk the whole Build history and filter locally: a re-run of an old
+          # build keeps its original place in the history, however far back
+          # that is, and one query per status could miss a run that moves
+          # between statuses (e.g. pending to queued) mid-scan. No server-side
+          # filter either: with `event`, `status` and similar parameters the
+          # API returns at most 1,000 runs. Runs created during the walk only
+          # push older ones onto later pages, so nothing is skipped; at worst
+          # a run is listed twice.
+          if ! run_ids=$(gh api --paginate \
+              "repos/${REPO}/actions/workflows/build.yml/runs?per_page=100" \
+              --jq '.workflow_runs[] | select(.event == "workflow_run" and .status != "completed") | .id'); then
+            echo "::error::Failed to list release builds."
+            exit 1
+          fi
+          run_ids=$(printf '%s\n' "$run_ids" | awk 'NF && !seen[$0]++' | tr '\n' ' ')
+          if [ -z "$run_ids" ]; then
+            echo "No release builds in flight."
+            exit 0
+          fi
+          for id in $run_ids; do
+            echo "Cancelling release build $id"
+            # A run that finishes on its own meanwhile rejects the cancel;
+            # the wait below is what decides success.
+            gh api -X POST "repos/${REPO}/actions/runs/${id}/cancel" --silent || true
+          done
+          # Up to 10 minutes; force-cancel anything still running after 5.
+          for attempt in $(seq 1 60); do
+            sleep 10
+            remaining=""
+            for id in $run_ids; do
+              if ! status=$(gh api "repos/${REPO}/actions/runs/${id}" --jq '.status'); then
+                echo "::error::Failed to read the status of run $id."
+                exit 1
+              fi
+              if [ "$status" != "completed" ]; then
+                remaining="$remaining $id"
+              fi
+            done
+            if [ -z "$remaining" ]; then
+              echo "All release builds stopped."
+              exit 0
+            fi
+            run_ids=$remaining
+            if [ "$attempt" -eq 30 ]; then
+              for id in $run_ids; do
+                echo "Force-cancelling release build $id"
+                gh api -X POST "repos/${REPO}/actions/runs/${id}/force-cancel" --silent || true
+              done
+            fi
+          done
+          echo "::error::Release builds still running after 10 minutes:${run_ids}"
+          exit 1
 
       # release-drafter v7 reads its `token` input (default github.token) and
       # ignores a GITHUB_TOKEN env var, so the app token must go through `with:`.

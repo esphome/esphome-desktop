@@ -1,0 +1,55 @@
+name: Check release commit is current
+description: >-
+  Compares a commit with the live head of main and sets the `current` output
+  to `true` when they match, `false` otherwise. Release Drafter and the
+  release build use it to drop work for a commit main has moved past: a newer
+  Release Drafter run has already reset the draft for that newer commit, so
+  stale binaries or a stale cleanup would leave it inconsistent. With
+  `fail-if-stale`, a stale commit fails the step instead.
+
+inputs:
+  sha:
+    description: The commit to check, e.g. the triggering run's head_sha.
+    required: true
+  fail-if-stale:
+    description: Fail the step, rather than only report it, when the commit is stale.
+    required: false
+    default: "false"
+  github-token:
+    description: >-
+      Token that can read this repository's refs. Pass the workflow's
+      github.token.
+    required: true
+
+outputs:
+  current:
+    description: "`true` when the commit is main's head, `false` otherwise."
+    value: ${{ steps.check.outputs.current }}
+
+runs:
+  using: composite
+  steps:
+    - name: Compare commit with the head of main
+      id: check
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        SHA: ${{ inputs.sha }}
+        FAIL_IF_STALE: ${{ inputs.fail-if-stale }}
+      run: |
+        set -euo pipefail
+        if ! head_sha=$(gh api "repos/${REPO}/git/ref/heads/main" --jq '.object.sha'); then
+          echo "::error::Failed to read the head of main."
+          exit 1
+        fi
+        if [ "$head_sha" = "$SHA" ]; then
+          echo "current=true" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        echo "current=false" >> "$GITHUB_OUTPUT"
+        if [ "$FAIL_IF_STALE" = "true" ]; then
+          echo "::error::${SHA} is not the head of main (${head_sha}); refusing to touch the draft release."
+          exit 1
+        fi
+        echo "::notice::${SHA} is not the head of main (${head_sha}); skipping the release."
