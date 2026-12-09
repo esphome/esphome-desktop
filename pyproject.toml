@@ -21,7 +21,7 @@ dev = [
     "prek==0.6.0",
     "pytest==9.2.0",
     "pyyaml==6.0.4",
-    "ruff==0.17.5",
+    "ruff==0.17.6",
 ]
 # Release-pipeline tools, run by bundle-sign-upload.yml's upload-release-assets
 # job with `uv run --only-group release`. Locked with hashes in uv.lock, so
