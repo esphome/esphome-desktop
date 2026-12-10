@@ -17,7 +17,7 @@ package = false
 # the prek hooks and contributors all run these versions via `uv run`.
 [dependency-groups]
 dev = [
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
     "prek==0.6.0",
     "pytest==9.2.0",
     "pyyaml==6.0.4",
@@ -28,7 +28,7 @@ dev = [
 # that job (which holds a contents: write token) runs no unpinned PyPI code.
 release = [
     "check-jsonschema==0.40.0",
-    "cryptography==50.0.2",
+    "cryptography==51.0.1",
 ]
 
 [tool.ruff]
