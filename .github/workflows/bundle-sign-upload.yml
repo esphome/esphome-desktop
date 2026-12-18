@@ -419,6 +419,10 @@ jobs:
           APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # With CI=true, Tauri skips the Finder script that lays out the DMG
+          # window, and the DMG opens without its background and icon
+          # positions. The macOS runners have a desktop session it can run in.
+          TAURI_BUNDLER_DMG_IGNORE_CI: true
         run: |
           ./build-scripts/macos_build_retry.sh bundle --verbose \
             --target "$RUST_TARGET" \
