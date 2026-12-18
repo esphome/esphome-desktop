@@ -28,7 +28,13 @@
       "frameworks": [],
       "exceptionDomain": "",
       "signingIdentity": null,
-      "entitlements": null
+      "entitlements": null,
+      "dmg": {
+        "background": "dmg-background.tiff",
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 184, "y": 167 },
+        "applicationFolderPosition": { "x": 475, "y": 167 }
+      }
     },
     "windows": {
       "certificateThumbprint": null,
