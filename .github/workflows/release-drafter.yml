@@ -10,23 +10,64 @@ permissions: {}
 
 jobs:
   release-drafter:
+    # A manual dispatch can pick any branch, and a successful run here starts
+    # the signed release build, so only main may draft.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: release-drafter
     steps:
       - name: Generate a token
         id: generate-token
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        uses: actions/create-github-app-token@v3.4.0
         with:
           client-id: ${{ vars.ESPHOME_GITHUB_APP_CLIENT_ID }}
           private-key: ${{ secrets.ESPHOME_GITHUB_APP_PRIVATE_KEY }}
 
-      - uses: release-drafter/release-drafter@34d80673e067bdc0c24568d3af899c216adcfaa9 # v7.7.0
+      # release-drafter v7 reads its `token` input (default github.token) and
+      # ignores a GITHUB_TOKEN env var, so the app token must go through `with:`.
+      - name: Draft release
+        uses: release-drafter/release-drafter@v7.11.0
         id: release-draft
+        with:
+          token: ${{ steps.generate-token.outputs.token }}
+
+      # Release Drafter has just reset the body to the template, putting the
+      # "do not publish" warning back. The assets attached to the draft are
+      # from the previous build and no longer match the new changes, so drop
+      # them all; the Build workflow's upload-release-assets job (in
+      # bundle-sign-upload.yml) uploads a fresh set and then removes the
+      # warning again.
+      - name: Delete stale assets from draft release
         env:
-          GITHUB_TOKEN: ${{ steps.generate-token.outputs.token }}
+          GH_TOKEN: ${{ steps.generate-token.outputs.token }}
+          RELEASE_ID: ${{ steps.release-draft.outputs.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! draft=$(gh api "repos/${REPO}/releases/${RELEASE_ID}" --jq '.draft'); then
+            echo "::error::Failed to fetch release ${RELEASE_ID}."
+            exit 1
+          fi
+          if [ "$draft" != "true" ]; then
+            echo "::error::Release ${RELEASE_ID} is not a draft; refusing to delete its assets."
+            exit 1
+          fi
+          if ! asset_ids=$(gh api --paginate "repos/${REPO}/releases/${RELEASE_ID}/assets" --jq '.[].id'); then
+            echo "::error::Failed to list assets of release ${RELEASE_ID}."
+            exit 1
+          fi
+          if [ -z "$asset_ids" ]; then
+            echo "No assets to delete."
+            exit 0
+          fi
+          for id in $asset_ids; do
+            echo "Deleting asset $id"
+            gh api "repos/${REPO}/releases/assets/${id}" --method DELETE --silent
+          done
 
       # Update version numbers in Cargo.toml and tauri.conf.json
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
         with:
           token: ${{ steps.generate-token.outputs.token }}
 
@@ -35,6 +76,11 @@ jobs:
         run: |
           tag="${{ steps.release-draft.outputs.tag_name }}"
           echo "version=${tag:1}" >> $GITHUB_OUTPUT
+
+      - name: Set up Python
+        uses: actions/setup-python@v7.1.0
+        with:
+          python-version-file: .python-version
 
       # One table-driven step rewrites every version-bearing file; adding a
       # file is one line in the script's table instead of another sed step.
@@ -49,7 +95,7 @@ jobs:
 
       # Commit via the GraphQL API so the commit is signed/verified as the GitHub App.
       - name: Commit changes
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        uses: actions/github-script@v9.0.0
         env:
           VERSION: ${{ steps.version.outputs.version }}
         with:

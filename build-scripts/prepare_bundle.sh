@@ -16,8 +16,8 @@
 
 set -e
 
-PYTHON_VERSION="3.14.7"
-PBS_VERSION="20260814"
+PYTHON_VERSION="3.14.10"
+PBS_VERSION="20261110"
 BASE_URL="https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_VERSION}"
 
 # MinGit (minimal Git for Windows) is bundled on Windows only. ESPHome,
@@ -34,9 +34,9 @@ BASE_URL="https://github.com/astral-sh/python-build-standalone/releases/download
 # encode their build number differently in the tag and the filename (e.g. tag
 # v2.53.0.windows.3 ships MinGit-2.53.0.3-64-bit.zip). All three are rewritten
 # by the nightly `bump_bundle_versions.py --target mingit` job.
-MINGIT_VERSION="2.55.0.4"
-MINGIT_URL="https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.4/MinGit-2.55.0.4-64-bit.zip"
-MINGIT_SHA256="4e03f94c2ffbf70be337e005cee02661c732dbfc81031a078bda9299b9a7d644"
+MINGIT_VERSION="2.56.1.2"
+MINGIT_URL="https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip"
+MINGIT_SHA256="e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28"
 
 # PortableGit is downloaded (Windows only) solely to harvest a GNU `patch.exe`:
 # MinGit doesn't ship one, but the esphome micro-opus component's ESP-IDF build
@@ -45,8 +45,8 @@ MINGIT_SHA256="4e03f94c2ffbf70be337e005cee02661c732dbfc81031a078bda9299b9a7d644"
 # dir rather than bundling the ~300MB PortableGit tree. Pinned to the same
 # git-for-windows release as MinGit so patch.exe and msys-2.0.dll match, and
 # rewritten alongside MINGIT_* by the nightly `bump_bundle_versions.py` job.
-PORTABLEGIT_URL="https://github.com/git-for-windows/git/releases/download/v2.55.0.windows.4/PortableGit-2.55.0.4-64-bit.7z.exe"
-PORTABLEGIT_SHA256="016e84230a3767f0c6b3788e79ba0c58a17377086801719d46700fca4f7b36b5"
+PORTABLEGIT_URL="https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/PortableGit-2.56.1.2-64-bit.7z.exe"
+PORTABLEGIT_SHA256="61c3b2828a05e801c8b0f70abfd6df3d8af8c25dfd117d96aadb28f6f326f391"
 
 # ccache is bundled on Windows only. ESPHome's ESP-IDF builds auto-enable ccache
 # when the `ccache` binary is on PATH, which roughly halves repeat-build times;
@@ -59,9 +59,9 @@ PORTABLEGIT_SHA256="016e84230a3767f0c6b3788e79ba0c58a17377086801719d46700fca4f7b
 # no upstream checksum file (only minisig), so CCACHE_SHA256 is computed from the
 # pinned asset. All three are rewritten by the nightly
 # `bump_bundle_versions.py --target ccache` job.
-CCACHE_VERSION="4.13.6"
-CCACHE_URL="https://github.com/ccache/ccache/releases/download/v4.13.6/ccache-4.13.6-windows-x86_64.zip"
-CCACHE_SHA256="3d7cebb05850ad704e197b3f1d3f0f924ab6c9fdfc561578e146184fe9d89380"
+CCACHE_VERSION="4.14.4"
+CCACHE_URL="https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip"
+CCACHE_SHA256="e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
@@ -321,8 +321,16 @@ EOF
     # Smoke-test: prove patch runs (and that no DLL dependency is missing). If a
     # future MSYS patch needs more than the DLLs above, this fails the build here
     # rather than shipping a patch.exe that won't launch on a user's machine.
+    #
+    # Run it from PowerShell, as the app does (a native parent process), not
+    # from this Git Bash: an MSYS parent can fail to start a patch.exe that
+    # sits beside a second msys-2.0.dll (exit 127 under 2.56.1.windows.2).
     echo "=== Verifying bundled patch.exe ==="
-    "$patch_dir/patch.exe" --version
+    # The path goes in through the environment so it needs no quoting, and
+    # "Stop" makes a failed launch an error instead of an unset $LASTEXITCODE.
+    PATCH_EXE="$(cygpath -w "$patch_dir/patch.exe")" \
+        powershell.exe -NoProfile -NonInteractive -Command \
+        '$ErrorActionPreference = "Stop"; & $env:PATCH_EXE --version; exit $LASTEXITCODE'
 }
 
 # Stage ccache into $CCACHE_BUNDLE_DIR (src-tauri/ccache), bundled as a Tauri

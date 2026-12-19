@@ -1,6 +1,6 @@
 [package]
 name = "esphome-desktop"
-version = "1.1.0"
+version = "1.4.1"
 description = "Desktop application for ESPHome"
 authors = ["ESPHome Team"]
 license = "Apache-2.0"
@@ -55,7 +55,7 @@ clap = { version = "4.6", features = ["derive"] }
 open = "5"
 
 # Home directory detection
-dirs = "6"
+dirs = "7"
 
 # Strips the Windows \\?\ prefix from Tauri's resource dir (no-op elsewhere)
 dunce = "1"
@@ -65,10 +65,10 @@ sys-locale = "0.3"
 
 # Platform-specific
 [target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["signal"] }
+nix = { version = "0.32", features = ["signal"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cocoa = "0.26"
+cocoa = "0.27"
 # "image-png" enables tauri::image::Image::from_bytes for the template tray icon
 tauri = { version = "2.11.2", features = ["image-png"] }
 

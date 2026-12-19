@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Generate the latest.json release manifest.
 
-Invoked from the release job in .github/workflows/build.yml after build
-artifacts have been attached to the draft release. Produces a JSON manifest
-with:
+Invoked from the upload-release-assets job in
+.github/workflows/bundle-sign-upload.yml after build artifacts have been
+attached to the draft release. Produces a JSON manifest with:
 
   * `platforms` — Tauri updater bundles + signatures (consumed by
     tauri-plugin-updater for in-app self-updates).
   * `downloads` — every distributable installer URL grouped by platform,
-    including formats the updater doesn't ship (.deb, .rpm, .dmg). For
-    download pages and other consumers.
+    including formats the updater doesn't ship (.dmg). For download pages
+    and other consumers.
   * `release_url`, `pub_date`, `notes` — release metadata.
 
 The manifest is uploaded as a release asset and mirrored to
@@ -45,7 +45,7 @@ import os
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -59,15 +59,25 @@ from _gha import error as _error  # noqa: E402
 from _gha import warn as _warn  # noqa: E402
 
 # (Tauri updater target, regex matching the .sig asset name)
-# This list is the expected set for a release: it mirrors the `updater_target`
-# legs of the build matrix in .github/workflows/build.yml one-for-one, and the
-# release job only runs once every leg is green. Anything missing here is a
-# drift between the two, not a legitimately partial build — see `main`.
+# This list is the expected set for a release: one entry per updater bundle
+# the build matrix in .github/workflows/build.yml and the bundle-sign-* jobs
+# in .github/workflows/bundle-sign-upload.yml sign and upload, and the
+# upload-release-assets job only runs once every leg is green. Anything
+# missing here is a drift between the two, not a legitimately partial build —
+# see `main`.
 # fmt: off
 PLATFORM_SIG_MATCHERS: list[tuple[str, re.Pattern[str]]] = [
     ("windows-x86_64", re.compile(r".+-setup\.exe\.sig$")),
     ("linux-x86_64",   re.compile(r".+_amd64\.AppImage\.sig$")),
     ("linux-aarch64",  re.compile(r".+_aarch64\.AppImage\.sig$")),
+    # deb/rpm installs carry their bundle type baked into the binary, so the
+    # updater looks up `linux-<arch>-<installer>` before the bare
+    # `linux-<arch>` key. Without these entries it falls back to the AppImage
+    # payload and rejects it with "invalid updater binary format" (#449).
+    ("linux-x86_64-deb",  re.compile(r".+_amd64\.deb\.sig$")),
+    ("linux-aarch64-deb", re.compile(r".+_arm64\.deb\.sig$")),
+    ("linux-x86_64-rpm",  re.compile(r".+\.x86_64\.rpm\.sig$")),
+    ("linux-aarch64-rpm", re.compile(r".+\.aarch64\.rpm\.sig$")),
     ("darwin-aarch64", re.compile(r".+_aarch64\.app\.tar\.gz\.sig$")),
     ("darwin-x86_64",  re.compile(r".+_x64\.app\.tar\.gz\.sig$")),
 ]
@@ -212,7 +222,7 @@ def build_manifest(
     platforms = build_platforms(assets_by_name, artifacts_dir, download_base)
     downloads = build_downloads(assets, download_base)
 
-    pub_date = release.get("publishedAt") or datetime.now(timezone.utc).strftime(
+    pub_date = release.get("publishedAt") or datetime.now(UTC).strftime(
         "%Y-%m-%dT%H:%M:%SZ"
     )
 
