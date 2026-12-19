@@ -326,8 +326,11 @@ EOF
     # from this Git Bash: an MSYS parent can fail to start a patch.exe that
     # sits beside a second msys-2.0.dll (exit 127 under 2.56.1.windows.2).
     echo "=== Verifying bundled patch.exe ==="
-    MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' powershell.exe -NoProfile -NonInteractive -Command \
-        "& '$(cygpath -w "$patch_dir/patch.exe")' --version; exit \$LASTEXITCODE"
+    # The path goes in through the environment so it needs no quoting, and
+    # "Stop" makes a failed launch an error instead of an unset $LASTEXITCODE.
+    PATCH_EXE="$(cygpath -w "$patch_dir/patch.exe")" \
+        powershell.exe -NoProfile -NonInteractive -Command \
+        '$ErrorActionPreference = "Stop"; & $env:PATCH_EXE --version; exit $LASTEXITCODE'
 }
 
 # Stage ccache into $CCACHE_BUNDLE_DIR (src-tauri/ccache), bundled as a Tauri
