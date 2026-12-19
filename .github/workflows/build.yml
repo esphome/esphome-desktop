@@ -346,6 +346,11 @@ jobs:
       # Build step - macOS CI
       - name: Build (macOS CI)
         if: matrix.platform == 'macos' && github.event_name != 'workflow_run'
+        env:
+          # With CI=true, Tauri skips the Finder script that lays out the DMG
+          # window, and the DMG opens without its background and icon
+          # positions. The macOS runners have a desktop session it can run in.
+          TAURI_BUNDLER_DMG_IGNORE_CI: true
         run: ./build-scripts/macos_build_retry.sh build ${{ matrix.rust_target && format('--target {0}', matrix.rust_target) || '' }}
 
       - name: Compile (macOS Release)
