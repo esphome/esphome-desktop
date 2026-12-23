@@ -35,28 +35,22 @@ pub(crate) fn create(app: &tauri::App, state: &Arc<AppState>) -> bool {
             // white glyph suited to the (near-universal) dark panels.
             // Windows keeps the full-color bundled icon.
             #[cfg(target_os = "macos")]
-            let (icon, icon_as_template) = (
-                tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-mac.png"))?,
-                true,
-            );
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-mac.png"))?;
             #[cfg(target_os = "linux")]
-            let (icon, icon_as_template) = (
-                tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-linux.png"))?,
-                false,
-            );
+            let icon =
+                tauri::image::Image::from_bytes(include_bytes!("../../icons/tray-linux.png"))?;
             #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-            let (icon, icon_as_template) = (
-                app.default_window_icon()
-                    .cloned()
-                    .ok_or_else(|| anyhow::anyhow!("No default icon available for tray"))?,
-                false,
-            );
+            let icon = app
+                .default_window_icon()
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("No default icon available for tray"))?;
 
-            let tray = TrayIconBuilder::with_id("main")
-                .icon(icon)
-                .icon_as_template(icon_as_template)
-                .tooltip("ESPHome Device Builder")
-                .build(app)?;
+            let builder = TrayIconBuilder::with_id("main");
+            #[cfg(target_os = "macos")]
+            let builder = builder.icon_templated(icon);
+            #[cfg(not(target_os = "macos"))]
+            let builder = builder.icon(icon);
+            let tray = builder.tooltip("ESPHome Device Builder").build(app)?;
 
             let menu = build_tray_menu(app.handle(), state)?;
             tray.set_menu(Some(menu))?;
