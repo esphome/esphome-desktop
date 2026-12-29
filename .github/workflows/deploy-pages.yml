@@ -47,7 +47,7 @@ jobs:
       # attempts, and deploy-pages refuses to deploy when two artifacts
       # share the default "github-pages" name.
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5.0.0
+        uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: _site
           name: github-pages-${{ github.run_attempt }}
